@@ -90,3 +90,13 @@ Do **not** commit:
 - `Obj/`
 - `Build/`
 - IDE-generated cache files
+
+## Demonstration
+
+A screen recording demonstrating the working GPU LiDAR implementation is included in:
+
+`Documentation/Screen Recording 2026-10-02 at 09.55.17.mov`
+
+The recording demonstrates the Unity scene, GPU LiDAR scanning, point-cloud visualization, and runtime performance output.
+
+GitHub may not preview the video directly because of its file size. The recording can be downloaded from the `Documentation` folder.
