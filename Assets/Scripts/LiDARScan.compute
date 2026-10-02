@@ -1,0 +1,364 @@
+#pragma kernel CSMain
+
+
+// ============================================================
+// GPU SCENE TRIANGLE
+// ============================================================
+
+struct GPUTriangle
+{
+    float3 v0;
+    float3 v1;
+    float3 v2;
+};
+
+
+// ============================================================
+// BUFFERS
+// ============================================================
+
+StructuredBuffer<GPUTriangle> SceneTriangles;
+
+RWStructuredBuffer<float3> Result;
+
+
+// ============================================================
+// SCENE DATA
+// ============================================================
+
+int triangleCount;
+
+
+// ============================================================
+// LIDAR CONFIGURATION
+// ============================================================
+
+int horizontalResolution;
+int verticalChannels;
+
+float minElevationAngle;
+float maxElevationAngle;
+
+float horizontalFOV;
+
+float minRange;
+float maxRange;
+
+
+// ============================================================
+// SENSOR TRANSFORM
+// ============================================================
+
+float3 sensorPosition;
+float3 sensorRight;
+float3 sensorUp;
+float3 sensorForward;
+
+
+// ============================================================
+// RAY / TRIANGLE INTERSECTION
+//
+// Moller-Trumbore ray/triangle intersection.
+//
+// Returns true when the ray hits the triangle.
+// 'hitDistance' is the distance from the ray origin.
+// ============================================================
+
+bool RayTriangleIntersection(
+    float3 rayOrigin,
+    float3 rayDirection,
+    GPUTriangle tri,
+    out float hitDistance
+)
+{
+    const float EPSILON = 0.000001;
+
+    float3 edge1 =
+        tri.v1 - tri.v0;
+
+    float3 edge2 =
+        tri.v2 - tri.v0;
+
+
+    float3 pvec =
+        cross(
+            rayDirection,
+            edge2
+        );
+
+
+    float determinant =
+        dot(
+            edge1,
+            pvec
+        );
+
+
+    if (abs(determinant) < EPSILON)
+    {
+        hitDistance = 0.0;
+        return false;
+    }
+
+
+    float inverseDeterminant =
+        1.0 / determinant;
+
+
+    float3 tvec =
+        rayOrigin - tri.v0;
+
+
+    float u =
+        dot(
+            tvec,
+            pvec
+        ) * inverseDeterminant;
+
+
+    if (u < 0.0 || u > 1.0)
+    {
+        hitDistance = 0.0;
+        return false;
+    }
+
+
+    float3 qvec =
+        cross(
+            tvec,
+            edge1
+        );
+
+
+    float v =
+        dot(
+            rayDirection,
+            qvec
+        ) * inverseDeterminant;
+
+
+    if (v < 0.0 || (u + v) > 1.0)
+    {
+        hitDistance = 0.0;
+        return false;
+    }
+
+
+    float hitT =
+        dot(
+            edge2,
+            qvec
+        ) * inverseDeterminant;
+
+
+    if (hitT < EPSILON)
+    {
+        hitDistance = 0.0;
+        return false;
+    }
+
+
+    hitDistance = hitT;
+
+    return true;
+}
+
+
+// ============================================================
+// COMPUTE KERNEL
+// ============================================================
+
+[numthreads(64, 1, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID)
+{
+    uint index = id.x;
+
+
+    // --------------------------------------------------------
+    // Total number of LiDAR rays
+    // --------------------------------------------------------
+
+    uint totalPoints =
+        horizontalResolution *
+        verticalChannels;
+
+
+    if (index >= totalPoints)
+        return;
+
+
+    // --------------------------------------------------------
+    // Determine horizontal / vertical sample
+    // --------------------------------------------------------
+
+    uint horizontalIndex =
+        index % horizontalResolution;
+
+    uint verticalIndex =
+        index / horizontalResolution;
+
+
+    // --------------------------------------------------------
+    // Horizontal angle
+    // --------------------------------------------------------
+
+    float horizontalStep =
+        horizontalFOV /
+        horizontalResolution;
+
+
+    float horizontalAngle =
+        -horizontalFOV * 0.5 +
+        horizontalIndex * horizontalStep;
+
+
+    // --------------------------------------------------------
+    // Vertical angle
+    // --------------------------------------------------------
+
+    float verticalStep =
+        (
+            maxElevationAngle -
+            minElevationAngle
+        )
+        /
+        max(
+            verticalChannels - 1,
+            1
+        );
+
+
+    float verticalAngle =
+        minElevationAngle +
+        verticalIndex * verticalStep;
+
+
+    // --------------------------------------------------------
+    // Convert angles to radians
+    // --------------------------------------------------------
+
+    float h =
+        radians(horizontalAngle);
+
+    float v =
+        radians(verticalAngle);
+
+
+    // --------------------------------------------------------
+    // Generate LiDAR ray in SENSOR FRAME
+    //
+    // Unity convention:
+    //
+    // +X = right
+    // +Y = up
+    // +Z = forward
+    // --------------------------------------------------------
+
+    float3 localDirection;
+
+
+    localDirection.x =
+        cos(v) * sin(h);
+
+
+    localDirection.y =
+        sin(v);
+
+
+    localDirection.z =
+        cos(v) * cos(h);
+
+
+    localDirection =
+        normalize(localDirection);
+
+
+    // --------------------------------------------------------
+    // Transform ray direction into WORLD SPACE
+    // --------------------------------------------------------
+
+    float3 rayDirection =
+        sensorRight * localDirection.x +
+        sensorUp * localDirection.y +
+        sensorForward * localDirection.z;
+
+
+    rayDirection =
+        normalize(rayDirection);
+
+
+    // --------------------------------------------------------
+    // Start with no hit
+    // --------------------------------------------------------
+
+    float nearestDistance =
+        maxRange + 1.0;
+
+
+    // ========================================================
+    // GPU RAY / SCENE INTERSECTION
+    //
+    // Every triangle is tested on the GPU.
+    // Only the nearest valid intersection is retained.
+    // ========================================================
+
+    for (
+        int triangleIndex = 0;
+        triangleIndex < triangleCount;
+        triangleIndex++
+    )
+    {
+        GPUTriangle tri =
+            SceneTriangles[triangleIndex];
+
+
+        float hitDistance;
+
+
+        bool hit =
+            RayTriangleIntersection(
+                sensorPosition,
+                rayDirection,
+                tri,
+                hitDistance
+            );
+
+
+        if (
+            hit &&
+            hitDistance >= minRange &&
+            hitDistance <= maxRange &&
+            hitDistance < nearestDistance
+        )
+        {
+            nearestDistance =
+                hitDistance;
+        }
+    }
+
+
+    // --------------------------------------------------------
+    // No valid hit
+    // --------------------------------------------------------
+
+    if (nearestDistance > maxRange)
+    {
+        Result[index] =
+            float3(
+                0.0,
+                0.0,
+                0.0
+            );
+
+        return;
+    }
+
+
+    // --------------------------------------------------------
+    // Store final point in SENSOR FRAME
+    // --------------------------------------------------------
+
+    Result[index] =
+        localDirection *
+        nearestDistance;
+}
