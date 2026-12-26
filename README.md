@@ -1,102 +1,131 @@
-# GPU-Rendered 3D LiDAR in Unity
+# GPU LiDAR and Multi-Sensor Vehicle Simulation in Unity
 
-## Project overview
+## Project Overview
 
-This repository contains a standalone Unity implementation of a GPU-based 3D LiDAR sensor for the Autonomous Mobility Systems Lab internship assignment.
+This project was developed as part of an Autonomous Mobility Systems Lab internship assignment. It began with the implementation of a GPU-based 3D LiDAR sensor and was extended into an integrated vehicle simulation environment with multiple sensor visualizations and a telemetry dashboard.
 
-The project builds a simple structured 3D environment and places a configurable LiDAR sensor inside it. The sensor generates a grid of rays, performs the ray/scene intersection computation on the GPU, transfers the resulting 3D points to C#, and visualises the resulting point cloud in Unity.
+The simulation combines a controllable vehicle, GPU LiDAR point-cloud generation, a front-facing camera, depth visualization, radar-based target detection, and live telemetry in a single Unity scene.
 
-The assignment explicitly requires GPU-side ray/scene intersection, CPU-accessible 3D point output, visualisation, metric validation, and performance measurements across multiple ray counts.
-
-## Software / hardware
+## Software and Hardware
 
 - Unity Editor: **6000.1.17f1**
-- Actual performance screenshots: **Apple M3 / Metal**
-- Sensor implementation: C# + Unity Compute Shader
-- No third-party LiDAR package
-- ROS 2 integration is outside the scope of this assignment
+- Render pipeline: **Universal Render Pipeline (URP)**
+- Development and testing platform: **Apple M3 / Metal**
+- Implementation: **C#, Unity Compute Shaders, Shader Graph**
+- LiDAR computation: GPU-based ray–triangle intersection
 
-> Note: the original assignment specifies Ubuntu 24.04 + Vulkan as the development environment. The final performance measurements documented here were captured on an Apple M3 using Metal, so those numbers should be interpreted as platform-specific measurements.
+Performance measurements are platform-specific and were collected on Apple M3 using Metal.
 
-## Main sensor configuration
+## System Components
 
-The demonstrated configuration uses:
+### 1. GPU-Based 3D LiDAR
+
+The LiDAR sensor generates a configurable 3D ray pattern and performs ray–triangle intersection calculations on the GPU using a compute shader.
+
+The implementation identifies the nearest valid intersection for each ray and makes the resulting point data available to the Unity application for visualization.
+
+Main configuration demonstrated:
 
 - Vertical channels: **32**
-- Vertical elevation: **-15° to +15°**
+- Horizontal resolution: **1,024 samples**
+- Total rays: **32,768**
 - Horizontal field of view: **360°**
-- Horizontal resolution: configurable; demonstrated at **256, 1024 and 4096**
-- Range: **0.5 m to 100 m**
+- Vertical field of view: **-15° to +15°**
 - Configured scan rate: **10 Hz**
+- Minimum range: **0.5 m**
+- Maximum range: **100 m**
 
-Total rays are:
+The point cloud is visualized in Unity and updates as the vehicle moves through the environment.
 
-`total rays = vertical channels × horizontal resolution`
+Key implementation files:
 
-Therefore:
+- `Assets/Scripts/GPULiDAR.cs`
+- `Assets/Scripts/LiDARScan.compute`
+- `Assets/Scripts/GPULiDARSceneGeometry.cs`
 
-- 32 × 256 = **8,192 rays**
-- 32 × 1,024 = **32,768 rays**
-- 32 × 4,096 = **131,072 rays**
+### 2. Vehicle Simulation
 
-## Where the implementation is located
+A controllable SportCar vehicle is integrated into the scene. The vehicle can move through the environment while the attached sensor outputs update.
 
-The main C# sensor component is:
+Controls:
 
-`Assets/.../GPULiDAR.cs`
+| Key | Action |
+|---|---|
+| W | Accelerate |
+| S | Reverse |
+| A | Steer left |
+| D | Steer right |
 
-The GPU computation is implemented in the associated Compute Shader:
+The vehicle setup includes the LiDAR sensor, display camera, depth camera, and radar sensor.
 
-`Assets/.../LiDARScan.compute`
+### 3. Front-Facing Camera
 
-The exact folders may vary with the final Unity project organisation.
+A camera mounted on the vehicle provides a live front-facing view of the simulated environment. Its output is displayed on the dashboard.
 
-## How to run
+### 4. Depth Camera Visualization
 
-1. Clone the repository.
-2. Open the project using **Unity 6000.1.17f1**.
-3. Open the LiDAR demonstration scene.
-4. Select `LiDAR_Sensor` in the Hierarchy.
-5. Confirm the `GPU LiDAR` component has its Compute Shader assigned.
-6. Enter Play mode.
-7. The Game/Scene view should display the environment and the generated point cloud.
-8. The Unity Console reports scan and validation information.
+The depth camera uses a Render Texture and a Shader Graph-based visualization pipeline to display depth information as a grayscale image.
 
-## What to look for
+This is a depth visualization output, not a semantic or AI-based object-recognition system.
 
-The demonstration should show:
+### 5. Radar Sensor
 
-- A structured environment containing walls, floor, boxes, cylinder, ramp and aperture/gap geometry.
-- A visible 3D point cloud generated by the sensor.
-- Configurable LiDAR parameters in the Inspector.
-- CPU-accessible sensor-frame point arrays.
-- Range validation information.
-- D6 performance measurements.
+The radar component detects nearby scene objects using Unity physics queries. It evaluates target distance and angle within its configured detection range and field of view.
 
-## Repository contents
+The dashboard displays detected targets and available relative-motion information.
 
-The final repository should contain:
+### 6. Telemetry Dashboard
 
-- Complete Unity project
-- `README.md`
-- `Documentation/` with the report and supporting documentation
-- Screen recording demonstrating the sensor
-- Unity `.gitignore`
+A screen-space dashboard brings the sensor outputs together:
 
-Do **not** commit:
+- Front-facing camera feed
+- LiDAR point-cloud visualization
+- Depth camera visualization
+- Radar detection readout
+- Vehicle speed and sensor telemetry
 
-- `Library/`
-- `Temp/`
-- `Obj/`
-- `Build/`
-- IDE-generated cache files
+The telemetry includes the configured LiDAR scan rate, total ray count, valid point information, and radar detection count.
 
-## Demonstration
+## Performance Measurements
 
-A screen recording demonstrating the working GPU LiDAR implementation is included in:
+The following measurements were recorded during testing on Apple M3 using Metal.
 
-`Documentation/Screen Recording 2026-10-02 at 09.55.17.mov`
+| Ray Count | Compute Time | Compute Throughput | Application FPS |
+|---:|---:|---:|---:|
+| 8,192 | 3.276 ms | 305.25 Hz | 75.8 |
+| 32,768 | 4.089 ms | 244.58 Hz | 75.1 |
+| 131,072 | 13.577 ms | 73.65 Hz | 23.1 |
 
-The recording demonstrates the Unity scene, GPU LiDAR scanning, point-cloud visualization, and runtime performance output.
+Compute throughput is a measurement of the time taken by the GPU computation. It is distinct from the configured LiDAR sensor scan rate of 10 Hz.
 
-GitHub may not preview the video directly because of its file size. The recording can be downloaded from the `Documentation` folder.
+These values are hardware- and platform-specific and should not be treated as universal performance results.
+
+## Repository Structure
+
+Important project files include:
+
+```text
+Assets/
+├── Materials/
+├── Scenes/
+│   └── SampleScene.unity
+├── Scripts/
+│   ├── GPULiDAR.cs
+│   ├── LiDARScan.compute
+│   ├── GPULiDARSceneGeometry.cs
+│   ├── SimpleCarController.cs
+│   ├── SimpleRadar.cs
+│   ├── NPCVehicleMotion.cs
+│   └── DashboardTelemetry.cs
+├── Settings/
+└── Sport Car - 3D model/
+
+Documentation/
+└── Final_Demo.mov
+
+
+Then verify the README was written correctly:
+
+```bash
+head -n 25 README.md
+git status --short

@@ -32,3 +32,10 @@ Thumbs.db
 
 # Crash reports
 sysinfo.txt
+
+# Mono crash dumps
+mono_crash.*
+*.blob
+
+# Temporary files
+*.tmp

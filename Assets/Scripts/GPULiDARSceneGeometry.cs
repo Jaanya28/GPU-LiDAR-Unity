@@ -1,3 +1,4 @@
+
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -51,7 +52,6 @@ public class GPULiDARSceneGeometry : MonoBehaviour
     public void BuildSceneGeometry()
     {
         ReleaseBuffer();
-
         triangles.Clear();
 
         MeshFilter[] meshFilters =
@@ -70,6 +70,7 @@ public class GPULiDARSceneGeometry : MonoBehaviour
             if (meshFilter.sharedMesh == null)
                 continue;
 
+            // Exclude the LiDAR sensor and the entire vehicle.
             if (IsPartOfThisObject(meshFilter.transform))
                 continue;
 
@@ -100,12 +101,11 @@ public class GPULiDARSceneGeometry : MonoBehaviour
             return;
         }
 
-        triangleBuffer =
-            new ComputeBuffer(
-                triangles.Count,
-                TriangleStride,
-                ComputeBufferType.Structured
-            );
+        triangleBuffer = new ComputeBuffer(
+            triangles.Count,
+            TriangleStride,
+            ComputeBufferType.Structured
+        );
 
         triangleBuffer.SetData(triangles);
 
@@ -128,45 +128,50 @@ public class GPULiDARSceneGeometry : MonoBehaviour
 
         for (int i = 0; i < indices.Length; i += 3)
         {
-            Vector3 v0 =
-                localToWorld.MultiplyPoint3x4(
-                    vertices[indices[i]]
-                );
+            Vector3 v0 = localToWorld.MultiplyPoint3x4(
+                vertices[indices[i]]
+            );
 
-            Vector3 v1 =
-                localToWorld.MultiplyPoint3x4(
-                    vertices[indices[i + 1]]
-                );
+            Vector3 v1 = localToWorld.MultiplyPoint3x4(
+                vertices[indices[i + 1]]
+            );
 
-            Vector3 v2 =
-                localToWorld.MultiplyPoint3x4(
-                    vertices[indices[i + 2]]
-                );
+            Vector3 v2 = localToWorld.MultiplyPoint3x4(
+                vertices[indices[i + 2]]
+            );
 
             triangles.Add(
-                new GPUTriangle(
-                    v0,
-                    v1,
-                    v2
-                )
+                new GPUTriangle(v0, v1, v2)
             );
         }
     }
 
     private bool IsPartOfThisObject(Transform candidate)
     {
-        if (candidate == transform)
+        // Exclude the sensor object and its children.
+        if (candidate == transform ||
+            candidate.IsChildOf(transform))
+        {
             return true;
+        }
 
-        return candidate.IsChildOf(transform);
+        // The sensor is expected to be a child of SportCar.
+        // Exclude the vehicle root and all its child meshes.
+        Transform vehicleRoot = transform.parent;
+
+        if (vehicleRoot != null &&
+            (candidate == vehicleRoot ||
+             candidate.IsChildOf(vehicleRoot)))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     public void SetShaderData(ComputeShader shader, int kernel)
     {
-        if (shader == null)
-            return;
-
-        if (triangleBuffer == null)
+        if (shader == null || triangleBuffer == null)
             return;
 
         shader.SetBuffer(
